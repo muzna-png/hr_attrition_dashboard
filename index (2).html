@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HR Employee Attrition Risk Dashboard</title>
+<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f7fa; color: #1a1a2e; padding: 24px; }
+  .container { max-width: 1200px; margin: 0 auto; }
+  .title-row { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+  .title-icon { width: 34px; height: 34px; flex-shrink: 0; }
+  h1 { font-size: 1.6rem; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .kpi { background: #fff; border-radius: 10px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .kpi .label { font-size: 0.78rem; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi .value { font-size: 1.6rem; font-weight: 700; margin-top: 4px; }
+  .kpi .value.red { color: #e74c3c; }
+  .kpi .value.orange { color: #f39c12; }
+  .filters { background: #fff; border-radius: 10px; padding: 16px 18px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); display: flex; flex-wrap: wrap; gap: 16px; align-items: end; }
+  .filter-group { display: flex; flex-direction: column; gap: 4px; }
+  .filter-group label { font-size: 0.78rem; color: #666; font-weight: 600; }
+  .filter-group select, .filter-group input { padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.9rem; }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+  @media (max-width: 800px) { .charts { grid-template-columns: 1fr; } }
+  .chart-card { background: #fff; border-radius: 10px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .chart-card.full { grid-column: 1 / -1; }
+  .table-card { background: #fff; border-radius: 10px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .table-card h2 { font-size: 1.1rem; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #eee; }
+  th { background: #f8f9fa; font-weight: 600; color: #555; }
+  tr:hover { background: #f8f9fa; }
+  .risk-high { color: #e74c3c; font-weight: 700; }
+  .note { margin-top: 20px; font-size: 0.82rem; color: #888; text-align: center; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="title-row">
+    <!-- Inline SVG: mini bar-chart icon -->
+    <svg class="title-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="3" y="13" width="4" height="8" rx="1" fill="#3498db"/>
+      <rect x="10" y="8" width="4" height="13" rx="1" fill="#2ecc71"/>
+      <rect x="17" y="3" width="4" height="18" rx="1" fill="#e74c3c"/>
+    </svg>
+    <h1>HR Employee Attrition Risk Dashboard</h1>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="filters">
+    <div class="filter-group">
+      <label>Department</label>
+      <select id="deptFilter"><option value="all">All</option></select>
+    </div>
+    <div class="filter-group">
+      <label>Risk Level</label>
+      <select id="riskFilter">
+        <option value="all">All</option>
+        <option value="High">High</option>
+        <option value="Medium">Medium</option>
+        <option value="Low">Low</option>
+      </select>
+    </div>
+    <div class="filter-group">
+      <label>Tenure Range (years)</label>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <input type="number" id="tenureMin" value="0" min="0" max="20" step="0.5" style="width:70px;">
+        <span>—</span>
+        <input type="number" id="tenureMax" value="20" min="0" max="20" step="0.5" style="width:70px;">
+      </div>
+    </div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-card"><div id="chartRisk"></div></div>
+    <div class="chart-card"><div id="chartDept"></div></div>
+    <div class="chart-card"><div id="chartSalary"></div></div>
+    <div class="chart-card"><div id="chartSatisfaction"></div></div>
+    <div class="chart-card full"><div id="chartTenure"></div></div>
+  </div>
+
+  <div class="table-card">
+    <h2>
+      <!-- Inline SVG: warning triangle -->
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 3L22 20H2L12 3Z" fill="#e74c3c"/>
+        <rect x="11" y="9" width="2" height="6" rx="1" fill="#fff"/>
+        <circle cx="12" cy="17" r="1.2" fill="#fff"/>
+      </svg>
+      High-Risk Employees (Top 20)
+    </h2>
+    <div style="overflow-x:auto;">
+      <table id="highRiskTable">
+        <thead>
+          <tr><th>ID</th><th>Name</th><th>Department</th><th>Tenure</th><th>Salary</th><th>Satisfaction</th><th>Overtime</th><th>Risk Score</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="note">Data is randomly generated locally for demo purposes. Refresh the page to regenerate.</p>
+</div>
+
+<script>
+// ---------- Sample data generation ----------
+const DEPTS = ["Sales", "Engineering", "HR", "Finance", "Marketing", "Support"];
+const DEPT_PROBS = [0.22, 0.28, 0.08, 0.12, 0.14, 0.16];
+const N = 800;
+
+function choice(arr, probs) {
+  let r = Math.random(), acc = 0;
+  for (let i = 0; i < arr.length; i++) { acc += probs[i]; if (r < acc) return arr[i]; }
+  return arr[arr.length - 1];
+}
+function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+function randFloat(min, max, dec = 1) { return +(Math.random() * (max - min) + min).toFixed(dec); }
+
+const employees = [];
+for (let i = 0; i < N; i++) {
+  const dept = choice(DEPTS, DEPT_PROBS);
+  const age = randInt(22, 59);
+  const tenure = randFloat(0.2, 20);
+  const salary = randInt(35000, 180000);
+  const satisfaction = randInt(1, 4);
+  const overtime = Math.random() < 0.3 ? "Yes" : "No";
+  const promotion = Math.random() < 0.15 ? "Yes" : "No";
+  const training = randInt(0, 80);
+
+  let score = 0;
+  if (satisfaction <= 2) score += 25;
+  if (overtime === "Yes") score += 20;
+  if (tenure < 2) score += 15;
+  if (promotion === "No") score += 10;
+  if (salary < 50000) score += 10;
+  if (age < 28) score += 8;
+  if (training < 10) score += 7;
+  if (age > 55) score += 5;
+  score = Math.min(100, score);
+
+  let level = "Low";
+  if (score > 60) level = "High";
+  else if (score > 30) level = "Medium";
+
+  const attrProb = Math.min(1, score / 100 * 0.8);
+  const attrition = Math.random() < attrProb ? "Yes" : "No";
+
+  employees.push({
+    id: "EMP" + (10000 + i),
+    name: "Employee " + String(i).padStart(4, "0"),
+    dept, age, tenure, salary, satisfaction, overtime, promotion, training, score, level, attrition
+  });
+}
+
+// ---------- Filtering ----------
+function getFiltered() {
+  const dept = document.getElementById("deptFilter").value;
+  const risk = document.getElementById("riskFilter").value;
+  const tMin = parseFloat(document.getElementById("tenureMin").value) || 0;
+  const tMax = parseFloat(document.getElementById("tenureMax").value) || 20;
+
+  return employees.filter(e => {
+    if (dept !== "all" && e.dept !== dept) return false;
+    if (risk !== "all" && e.level !== risk) return false;
+    if (e.tenure < tMin || e.tenure > tMax) return false;
+    return true;
+  });
+}
+
+// ---------- KPI cards ----------
+function renderKPIs(data) {
+  const total = data.length;
+  const attrRate = total ? (data.filter(e => e.attrition === "Yes").length / total * 100).toFixed(1) : "0.0";
+  const highRisk = data.filter(e => e.level === "High").length;
+  const avgScore = total ? (data.reduce((s, e) => s + e.score, 0) / total).toFixed(1) : "0.0";
+
+  document.getElementById("kpis").innerHTML = `
+    <div class="kpi"><div class="label">Employees</div><div class="value">${total}</div></div>
+    <div class="kpi"><div class="label">Attrition Rate</div><div class="value orange">${attrRate}%</div></div>
+    <div class="kpi"><div class="label">High Risk</div><div class="value red">${highRisk}</div></div>
+    <div class="kpi"><div class="label">Avg Risk Score</div><div class="value">${avgScore}</div></div>
+  `;
+}
+
+// ---------- Charts ----------
+const RISK_COLORS = { Low: "#2ecc71", Medium: "#f39c12", High: "#e74c3c" };
+const PLOT_CONFIG = { responsive: true, displayModeBar: false };
+
+function renderCharts(data) {
+  const counts = { Low: 0, Medium: 0, High: 0 };
+  data.forEach(e => counts[e.level]++);
+  Plotly.newPlot("chartRisk", [{
+    type: "pie", hole: 0.45,
+    labels: Object.keys(counts),
+    values: Object.values(counts),
+    marker: { colors: Object.keys(counts).map(k => RISK_COLORS[k]) },
+    textinfo: "percent+label",
+    textposition: "inside"
+  }], { title: "Risk Level Distribution", height: 340, margin: { t: 40, b: 20, l: 20, r: 20 } }, PLOT_CONFIG);
+
+  const deptMap = {};
+  data.forEach(e => {
+    if (!deptMap[e.dept]) deptMap[e.dept] = { total: 0, attr: 0 };
+    deptMap[e.dept].total++;
+    if (e.attrition === "Yes") deptMap[e.dept].attr++;
+  });
+  const depts = Object.keys(deptMap).sort((a, b) =>
+    (deptMap[b].attr / deptMap[b].total) - (deptMap[a].attr / deptMap[a].total));
+  const rates = depts.map(d => +(deptMap[d].attr / deptMap[d].total * 100).toFixed(1));
+
+  Plotly.newPlot("chartDept", [{
+    type: "bar", x: depts, y: rates,
+    marker: { color: rates, colorscale: "Reds" },
+    text: rates.map(r => r + "%"), textposition: "outside"
+  }], {
+    title: "Attrition Rate by Department (%)", height: 340,
+    margin: { t: 40, b: 60, l: 40, r: 20 },
+    yaxis: { title: "Attrition Rate %" }
+  }, PLOT_CONFIG);
+
+  const traces = ["Low", "Medium", "High"].map(level => ({
+    type: "histogram",
+    x: data.filter(e => e.level === level).map(e => e.salary),
+    name: level, opacity: 0.7,
+    marker: { color: RISK_COLORS[level] },
+    nbinsx: 30
+  }));
+  Plotly.newPlot("chartSalary", traces, {
+    title: "Salary Distribution by Risk Level", height: 340, barmode: "overlay",
+    margin: { t: 40, b: 40, l: 40, r: 20 },
+    xaxis: { title: "Salary" },
+    legend: { orientation: "h", y: 1.1 }
+  }, PLOT_CONFIG);
+
+  const satData = [];
+  for (let s = 1; s <= 4; s++) {
+    const yes = data.filter(e => e.satisfaction === s && e.attrition === "Yes").length;
+    const no = data.filter(e => e.satisfaction === s && e.attrition === "No").length;
+    satData.push({ s, yes, no });
+  }
+  Plotly.newPlot("chartSatisfaction", [
+    { type: "bar", x: satData.map(d => d.s), y: satData.map(d => d.yes), name: "Left", marker: { color: "#e74c3c" } },
+    { type: "bar", x: satData.map(d => d.s), y: satData.map(d => d.no), name: "Stayed", marker: { color: "#3498db" } }
+  ], {
+    title: "Job Satisfaction vs Attrition", height: 340, barmode: "group",
+    margin: { t: 40, b: 40, l: 40, r: 20 },
+    xaxis: { title: "Job Satisfaction (1=Low, 4=High)", dtick: 1 },
+    legend: { orientation: "h", y: 1.1 }
+  }, PLOT_CONFIG);
+
+  const bands = ["0-2y", "2-5y", "5-10y", "10-15y", "15y+"];
+  const ranges = [[0, 2], [2, 5], [5, 10], [10, 15], [15, 30]];
+  const bandData = bands.map((b, i) => {
+    const [lo, hi] = ranges[i];
+    const subset = data.filter(e => e.tenure >= lo && e.tenure < hi);
+    return {
+      band: b,
+      rate: subset.length ? +(subset.filter(e => e.attrition === "Yes").length / subset.length * 100).toFixed(1) : 0,
+      avgRisk: subset.length ? +(subset.reduce((s, e) => s + e.score, 0) / subset.length).toFixed(1) : 0
+    };
+  });
+
+  Plotly.newPlot("chartTenure", [
+    { type: "scatter", mode: "lines+markers",
+      x: bandData.map(d => d.band), y: bandData.map(d => d.rate),
+      name: "Attrition %", line: { color: "#e74c3c", width: 3 }, yaxis: "y" },
+    { type: "bar",
+      x: bandData.map(d => d.band), y: bandData.map(d => d.avgRisk),
+      name: "Avg Risk Score", marker: { color: "rgba(52,152,219,0.4)" }, yaxis: "y2" }
+  ], {
+    title: "Tenure Band vs Attrition & Avg Risk", height: 340,
+    margin: { t: 40, b: 40, l: 40, r: 60 },
+    yaxis: { title: "Attrition Rate %" },
+    yaxis2: { title: "Avg Risk Score", overlaying: "y", side: "right" },
+    legend: { orientation: "h", y: 1.1 }
+  }, PLOT_CONFIG);
+}
+
+// ---------- High-risk table ----------
+function renderTable(data) {
+  const high = data.filter(e => e.level === "High").sort((a, b) => b.score - a.score).slice(0, 20);
+  const tbody = document.querySelector("#highRiskTable tbody");
+  if (!high.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#999;">No high-risk employees match the current filters.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = high.map(e => `
+    <tr>
+      <td>${e.id}</td>
+      <td>${e.name}</td>
+      <td>${e.dept}</td>
+      <td>${e.tenure}</td>
+      <td>${e.salary.toLocaleString()}</td>
+      <td>${e.satisfaction}</td>
+      <td>${e.overtime}</td>
+      <td class="risk-high">${e.score}</td>
+    </tr>
+  `).join("");
+}
+
+// ---------- Main render ----------
+function render() {
+  const data = getFiltered();
+  renderKPIs(data);
+  renderCharts(data);
+  renderTable(data);
+}
+
+// ---------- Init ----------
+function init() {
+  const deptSel = document.getElementById("deptFilter");
+  DEPTS.forEach(d => {
+    const opt = document.createElement("option");
+    opt.value = d; opt.textContent = d;
+    deptSel.appendChild(opt);
+  });
+
+  ["deptFilter", "riskFilter", "tenureMin", "tenureMax"].forEach(id => {
+    document.getElementById(id).addEventListener("change", render);
+  });
+
+  render();
+}
+
+init();
+</script>
+</body>
+</html>
